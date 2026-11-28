@@ -83,6 +83,25 @@ hardware counters, never wall clock) and `ea_capture_fault(s, code)`.
 Format is always PCM_S16LE and frame duration is fixed at 20 ms (320 samples at 16 kHz);
 neither is configurable.
 
+### Simple freshness-first transport (opt-in, issue #2)
+
+`include/edge_audio/simple.h` is a separate transport for one producer and one consumer. It is
+built as its own target, `edgeaudio_simple`, with the `eas_` prefix, and is not part of
+`edgeaudio` or the `SPEC.md` contract. It is fixed at 16 kHz mono PCM16 with 320-sample frames
+and has 4 preallocated slots in a caller-allocated `eas_transport`. When the queue is full, the
+oldest frame is evicted. Every frame carries its source position and an explicit record of the
+loss before it.
+
+| Operation | Notes |
+| --- | --- |
+| `eas_init(t, cfg)` / `eas_deinit(t)` | capacity 1–4 (default 4), start position, initial lost-sample counter |
+| `eas_write(t, samples, n, info)` | producer; any block size; `info` carries the source's lost-sample counter read before and after the block, plus an unknown-loss flag |
+| `eas_finish(t)` / `eas_fault(t, code)` | producer shutdown or terminal source failure; the trailing partial is counted |
+| `eas_pop(t, &frame, &kind)` | consumer, non-blocking copy-out; `kind` = frame \| empty \| end \| fault |
+| `eas_stats_get(t, &stats)` | totals, pending loss, high-water mark, fault and fault position |
+
+Criteria and their status are listed in [`ACCEPTANCE.md`](ACCEPTANCE.md).
+
 ### replay CLI
 
 ```
@@ -131,6 +150,8 @@ repository.
 | M5StickS3 board configuration (pins, ES8311 address, register sequence) | bench-validated in the separate SoundGuardian bring-up | not reproduced here |
 | K-02 memory placement, K-03 device soak, T-17 | need an M5StickS3 | **not run — verification pending** |
 | CommonGround profile (O-2, R-09, T-16) | — | deferred per the spec's D-10 |
+| Simple transport (issue #2), host criteria A-01..A-12 | CTest on the host (`test_simple`, `test_simple_concurrency`, `test_simple_coexist`) | pass; see [`ACCEPTANCE.md`](ACCEPTANCE.md) |
+| Simple transport on ESP32-S3: idf.py build, I2S wiring, board runs, timing measurements, product gates | — | **not built or run — pending** ([`ACCEPTANCE.md`](ACCEPTANCE.md) H-01..H-07, P-01, P-02) |
 
 ## Artifacts and schemas
 
@@ -145,7 +166,8 @@ repository.
 include/edge_audio/   public API: types.h (contracts), edge_audio.h, port.h, version.h
 src/                  core: stream.c (lifecycle/capture), queue.c (bounded queue + episodes),
                       events.c, history.c (ring + gap ledger), flags.c (§7.1), config.c,
-                      port_posix.c, internal.h
+                      port_posix.c, internal.h; simple.c (opt-in transport,
+                      own target, header include/edge_audio/simple.h)
 adapters/soundguardian/  K-01 profile gate (host-testable), ES8311/I2S capture task,
                          ESP-IDF port + component + soak example
 adapters/alsa/        Linux ALSA source adapter
