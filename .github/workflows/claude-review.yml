@@ -45,8 +45,20 @@ jobs:
             - test coverage — does each changed behavior have a test citing its spec id?
             - clarity and simplification opportunities.
 
-            Post your findings as a single PR review comment, most severe first,
-            each with a file:line reference. If the diff is clean, say so briefly.
+            Post your findings as a single PR comment, most severe first, each
+            with a file:line reference. Label every finding with one severity
+            word in bold at its start: high, medium, low or nit.
+
+            The first line of that comment must be the verdict line, because
+            the merge gate parses it. It is exactly one of:
+
+                🔍 Review verdict: N findings (X medium, Y low, Z nit) (at ${{ github.event.pull_request.head.sha }})
+                ✅ **Review verdict: clean** (at ${{ github.event.pull_request.head.sha }})
+
+            Put the severity counts in the first parentheses, and the commit
+            you reviewed in the second. Post the verdict line even when N is 0.
+            Do not put a heading above it.
+
             Use `gh pr diff` and `gh pr view` to read the PR and `gh pr comment`
             to post. Do not push commits or change files.
           claude_args: |
