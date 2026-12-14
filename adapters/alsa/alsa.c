@@ -6,6 +6,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "alsa.h"
 
+#include <alloca.h> /* snd_*_alloca; _POSIX_C_SOURCE hides it in stdlib.h */
 #include <alsa/asoundlib.h>
 #include <errno.h>
 #include <stdatomic.h>
