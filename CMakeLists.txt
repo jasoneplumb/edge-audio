@@ -6,6 +6,13 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 add_compile_options(-Wall -Wextra -Werror)
 
+find_package(Threads REQUIRED)
+
+# Host platform port (include/edge_audio/port.h), shared by both libraries below.
+add_library(ea_port_posix STATIC src/port_posix.c)
+target_link_libraries(ea_port_posix PRIVATE Threads::Threads)
+target_include_directories(ea_port_posix PUBLIC include)
+
 add_library(edgeaudio STATIC
   src/version.c
   src/flags.c
@@ -14,11 +21,16 @@ add_library(edgeaudio STATIC
   src/queue.c
   src/events.c
   src/history.c
-  src/port_posix.c
 )
-find_package(Threads REQUIRED)
-target_link_libraries(edgeaudio PRIVATE Threads::Threads m)
+target_link_libraries(edgeaudio PUBLIC ea_port_posix PRIVATE m)
 target_include_directories(edgeaudio PUBLIC include)
+
+# Opt-in freshness-first transport (issue #2; include/edge_audio/simple.h).
+# A separate target with its own eas_ prefix: nothing in edgeaudio depends on
+# it, and a product opts in by linking it.
+add_library(edgeaudio_simple STATIC src/simple.c)
+target_link_libraries(edgeaudio_simple PUBLIC ea_port_posix)
+target_include_directories(edgeaudio_simple PUBLIC include)
 
 enable_testing()
 
@@ -55,6 +67,7 @@ ea_add_test(test_replay ea_replay_lib)
 ea_add_test(test_concurrency Threads::Threads)
 
 ea_add_test(test_boundary)
+
 ea_add_test(test_recorded)
 
 add_library(ea_sg_profile STATIC adapters/soundguardian/profile.c)
@@ -81,6 +94,18 @@ add_library(ea_wav STATIC adapters/wav/wav.c)
 target_link_libraries(ea_wav PUBLIC edgeaudio)
 target_include_directories(ea_wav PUBLIC adapters/wav)
 ea_add_test(test_wav ea_wav)
+
+# The simple transport's host tests (ACCEPTANCE.md) link only its own target,
+# plus the core in test_simple_coexist to prove the two link side by side.
+function(eas_add_test name)
+  add_executable(${name} tests/${name}.c)
+  target_link_libraries(${name} edgeaudio_simple ${ARGN})
+  target_include_directories(${name} PRIVATE tests)
+  add_test(NAME ${name} COMMAND ${name})
+endfunction()
+eas_add_test(test_simple)
+eas_add_test(test_simple_concurrency Threads::Threads)
+eas_add_test(test_simple_coexist edgeaudio)
 
 # W5 stand-in gate (plan §6): the target adapter sources must at least
 # compile against stub headers on the host (syntax + boundary only; covers

@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Opt-in freshness-first transport (issue #2; `include/edge_audio/simple.h`, `src/simple.c`).
+  It builds as its own CMake target, `edgeaudio_simple`, with the `eas_` prefix, so it links
+  beside the `SPEC.md` stream API without changing it. One producer and one consumer share 4
+  preallocated 20 ms slots (16 kHz mono PCM16, capacity 1–4 at init). One mutex guards queue
+  mutation and frame copying, and pop copies into caller storage. When the queue is full the
+  oldest frame is evicted and counted. Frames assemble across any block size and carry their
+  source position and the loss since the previous frame: known gaps, discarded partials,
+  unknown-duration losses and evictions. Ambiguous loss and position overflow fault the
+  transport. The source's 32-bit lost-sample counter may wrap. Shutdown drains complete frames,
+  accounts for the trailing partial, then reports END or the terminal fault. The transport was
+  written from the issue text, because the issue's reference implementation was not available.
+- Host tests `test_simple`, `test_simple_concurrency` (real threads at capacity one and four,
+  with a stalling consumer) and `test_simple_coexist`.
+- `ACCEPTANCE.md`: the transport's criteria, each host criterion mapped to its test, with the
+  hardware runs and product-adoption gates listed as pending.
+
+### Changed
+
+- CMake: `src/port_posix.c` is now its own target, `ea_port_posix`, linked by both `edgeaudio`
+  and `edgeaudio_simple`. The `edgeaudio` API and its behavior are unchanged.
+
 ## v0.1.0 — 2026-11-11
 
 First public release. It contains the complete `SPEC.md` v0.6 implementation first tagged as
