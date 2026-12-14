@@ -382,6 +382,90 @@ static void ambiguous_loss_faults(void)
     eas_deinit(&t);
 }
 
+/* A-05: a faulted block's known gap is not added to total (documented in
+ * simple.h: accounting stops at fault_position). */
+static void faulted_block_gap_not_totaled(void)
+{
+    eas_transport t;
+    init_cap(&t, 4);
+    int16_t buf[FS];
+    fill(buf, FS, 10);
+    eas_block_info gap = { 10, 10, 0 };
+    EA_CHECK_EQ(eas_write(&t, buf, FS, &gap), EAS_OK);
+
+    eas_stats st;
+    EA_CHECK_EQ(eas_stats_get(&t, &st), EAS_OK);
+    EA_CHECK_EQ(st.total.gap_samples, 10);
+    EA_CHECK_EQ(st.total.gaps, 1);
+
+    /* 15 known samples precede the block, but the counter also moved inside
+     * it: the whole report is rejected and none of it reaches total. */
+    eas_block_info faulted = { 25, 30, 0 };
+    EA_CHECK_EQ(eas_write(&t, buf, FS, &faulted), EAS_ERR_FAULTED);
+    EA_CHECK_EQ(eas_stats_get(&t, &st), EAS_OK);
+    EA_CHECK_EQ(st.total.gap_samples, 10);
+    EA_CHECK_EQ(st.total.gaps, 1);
+    EA_CHECK_EQ(st.samples_rejected, FS);
+    EA_CHECK_EQ(st.fault_position, 10 + FS);
+    eas_deinit(&t);
+}
+
+/* A-04: one block reporting both a known gap and an unknown-duration loss,
+ * with the interrupted partial: every counter moves once, total matches the
+ * frame's record, and the gap (not the unknown loss) advances the position. */
+static void gap_and_unknown_loss_in_one_block(void)
+{
+    eas_transport t;
+    init_cap(&t, 4);
+    EA_CHECK_EQ(write_at(&t, 0, 50), EAS_OK);
+    int16_t buf[FS];
+    fill(buf, FS, 50 + 7);
+    eas_block_info both = { 7, 7, 1 };
+    EA_CHECK_EQ(eas_write(&t, buf, FS, &both), EAS_OK);
+
+    eas_stats st;
+    EA_CHECK_EQ(eas_stats_get(&t, &st), EAS_OK);
+    EA_CHECK_EQ(st.total.gaps, 1);
+    EA_CHECK_EQ(st.total.gap_samples, 7);
+    EA_CHECK_EQ(st.total.unknown_losses, 1);
+    EA_CHECK_EQ(st.total.partials, 1);
+    EA_CHECK_EQ(st.total.partial_samples, 50);
+    EA_CHECK(loss_is_zero(&st.pending));
+
+    eas_frame f;
+    EA_CHECK_EQ(pop(&t, &f), EAS_POP_FRAME);
+    EA_CHECK_EQ(f.first_sample, 50 + 7);
+    EA_CHECK(frame_matches(&f));
+    EA_CHECK_EQ(f.loss_before.gaps, 1);
+    EA_CHECK_EQ(f.loss_before.gap_samples, 7);
+    EA_CHECK_EQ(f.loss_before.unknown_losses, 1);
+    EA_CHECK_EQ(f.loss_before.partials, 1);
+    EA_CHECK_EQ(f.loss_before.partial_samples, 50);
+    eas_deinit(&t);
+}
+
+/* A-12: NULL arguments are rejected per the header contract; eas_deinit(NULL)
+ * is a no-op. */
+static void null_arguments(void)
+{
+    eas_transport t;
+    init_cap(&t, 2);
+    eas_stats st;
+    eas_frame f;
+    eas_pop_kind k;
+    EA_CHECK_EQ(eas_stats_get(NULL, &st), EAS_ERR_ARG);
+    EA_CHECK_EQ(eas_stats_get(&t, NULL), EAS_ERR_ARG);
+    EA_CHECK_EQ(eas_pop(NULL, &f, &k), EAS_ERR_ARG);
+    EA_CHECK_EQ(eas_pop(&t, NULL, &k), EAS_ERR_ARG);
+    EA_CHECK_EQ(eas_pop(&t, &f, NULL), EAS_ERR_ARG);
+    EA_CHECK_EQ(eas_finish(NULL), EAS_ERR_ARG);
+    EA_CHECK_EQ(eas_fault(NULL, 1), EAS_ERR_ARG);
+    EA_CHECK_EQ(eas_write(NULL, NULL, 0, NULL), EAS_ERR_ARG);
+    EA_CHECK_EQ(eas_write(&t, NULL, 1, NULL), EAS_ERR_ARG);
+    eas_deinit(NULL);
+    eas_deinit(&t);
+}
+
 /* A-06: the source's 32-bit lost-sample counter may wrap; the 64-bit
  * position may not. */
 static void counters_guarded_against_wrap(void)
@@ -509,6 +593,9 @@ int main(void)
     EA_RUN(known_gap_discards_partial);
     EA_RUN(unknown_loss_is_reported);
     EA_RUN(ambiguous_loss_faults);
+    EA_RUN(faulted_block_gap_not_totaled);
+    EA_RUN(gap_and_unknown_loss_in_one_block);
+    EA_RUN(null_arguments);
     EA_RUN(counters_guarded_against_wrap);
     EA_RUN(finish_drains_then_end);
     EA_RUN(source_fault_drains_then_fault);

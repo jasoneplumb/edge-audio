@@ -5,8 +5,9 @@
  *
  * Locking: t->lock guards slots/head/count/st. The producer-only fields
  * (staging, staged, lost_seen, next_position, closed) are touched by producer
- * calls alone; staging is read under the lock only while it is copied into a
- * slot. The lock is never held across a call out of this file other than
+ * calls alone, so eas_write, eas_finish and eas_fault must run on one thread
+ * (or be externally serialized): closed is a plain field, not an atomic.
+ * staging is read under the lock only while it is copied into a slot. The lock is never held across a call out of this file other than
  * memcpy/memset, and is never nested.
  */
 #include <string.h>
@@ -104,6 +105,8 @@ eas_status eas_init(eas_transport *t, const eas_config *cfg)
         t->next_position = cfg->start_position;
         t->lost_seen = cfg->lost_counter_start;
     }
+    /* ea_mutex_init returns void (port.h), so a failed init cannot be
+     * reported here; the core's port use has the same limit. */
     ea_mutex_init(&t->lock);
     return EAS_OK;
 }

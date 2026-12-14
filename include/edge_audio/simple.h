@@ -11,8 +11,9 @@
  * Format: 16 kHz mono PCM16 (host-endian int16), 320 samples per frame.
  *
  * Threading: eas_write, eas_finish and eas_fault are producer calls and must
- * not run concurrently with each other; eas_pop and eas_stats_get may run on
- * any other thread. eas_init and eas_deinit must not race with anything.
+ * not run concurrently with each other, so call them from one thread (or
+ * serialize them externally; the closed flag they share is not atomic).
+ * eas_pop and eas_stats_get may run on any other thread. eas_init and eas_deinit must not race with anything.
  * One mutex guards the queue, the loss records and the statistics. It is held
  * only to copy one frame into a slot (producer) or out of a slot into caller
  * storage (consumer), or to update counters; no pointer to a slot ever leaves
